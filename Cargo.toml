@@ -1,0 +1,18 @@
+[package]
+name = "sebs_problem"
+version = "0.1.0"
+edition = "2024"
+description = "Typed RFC 9457 error responses for Axum and Utoipa"
+
+[features]
+default = ["auto_into_responses"]
+auto_into_responses = ["utoipa/auto_into_responses"]
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+utoipa = "6"
+
+[dev-dependencies]
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt"] }
