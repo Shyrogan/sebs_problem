@@ -1,5 +1,7 @@
-//! RFC 9457 error responses for Axum and Utoipa.
+#![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
+
+pub use sebs_problem_derive::Problem;
 
 use std::collections::BTreeMap;
 
