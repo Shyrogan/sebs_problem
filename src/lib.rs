@@ -1,6 +1,33 @@
 #![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 
+/// Derive [`ProblemType`] for an enum. Each variant needs a 4xx or 5xx status.
+///
+/// ```compile_fail
+/// #[derive(sebs_problem::Problem)]
+/// enum MissingStatus { NotFound }
+/// ```
+///
+/// ```compile_fail
+/// #[derive(sebs_problem::Problem)]
+/// enum InvalidStatus { #[response(status = 200)] Ok }
+/// const _: &[sebs_problem::Definition] =
+///     <InvalidStatus as sebs_problem::ProblemType>::DEFINITIONS;
+/// ```
+///
+/// Problem type identifiers must be unique within the enum.
+///
+/// ```compile_fail
+/// #[derive(sebs_problem::Problem)]
+/// enum Duplicate {
+///     #[response(status = 404)]
+///     #[problem(type_uri = "urn:example:missing")]
+///     First,
+///     #[response(status = 410)]
+///     #[problem(type_uri = "urn:example:missing")]
+///     Second,
+/// }
+/// ```
 pub use sebs_problem_derive::Problem;
 
 use std::collections::BTreeMap;

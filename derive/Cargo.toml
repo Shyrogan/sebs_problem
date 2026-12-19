@@ -2,6 +2,8 @@
 name = "sebs_problem_derive"
 version = "0.1.0"
 edition = "2024"
+rust-version.workspace = true
+license.workspace = true
 description = "Derive macros for sebs_problem RFC 9457 error responses"
 repository = "https://github.com/Shyrogan/sebs_problem"
 

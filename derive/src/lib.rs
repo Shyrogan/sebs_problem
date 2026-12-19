@@ -32,13 +32,7 @@ fn expand(input: DeriveInput) -> Result<proc_macro2::TokenStream> {
     let mut seen = std::collections::HashSet::new();
     for (index, variant) in data.variants.iter().enumerate() {
         let ident = &variant.ident;
-        let uri = format!("{prefix}:{}", ident.unraw().to_string().to_kebab_case());
-        if !seen.insert(uri.clone()) {
-            return Err(Error::new_spanned(
-                ident,
-                "duplicate kebab-case problem URI",
-            ));
-        }
+        let mut type_uri = None;
         let fields = match variant.fields {
             Fields::Unit => quote!(),
             Fields::Unnamed(_) => quote!((..)),
@@ -52,8 +46,23 @@ fn expand(input: DeriveInput) -> Result<proc_macro2::TokenStream> {
             .filter(|a| a.path().is_ident("problem"))
         {
             attr.parse_nested_meta(|meta| {
+                if meta.path.is_ident("type_uri") {
+                    if type_uri.is_some() {
+                        return Err(meta.error("duplicate type_uri"));
+                    }
+                    let literal: LitStr = meta.value()?.parse()?;
+                    let uri = literal.value();
+                    if uri.is_empty() || uri.contains(char::is_whitespace) {
+                        return Err(Error::new_spanned(
+                            literal,
+                            "expected a non-empty URI without whitespace",
+                        ));
+                    }
+                    type_uri = Some(uri);
+                    return Ok(());
+                }
                 if !meta.path.is_ident("internal") {
-                    return Err(meta.error("expected internal"));
+                    return Err(meta.error("expected internal or type_uri"));
                 }
                 if internal.is_some() {
                     return Err(meta.error("only one #[problem(internal)] is allowed"));
@@ -65,6 +74,11 @@ fn expand(input: DeriveInput) -> Result<proc_macro2::TokenStream> {
                 fallback = true;
                 Ok(())
             })?;
+        }
+        let uri = type_uri
+            .unwrap_or_else(|| format!("{prefix}:{}", ident.unraw().to_string().to_kebab_case()));
+        if !seen.insert(uri.clone()) {
+            return Err(Error::new_spanned(ident, "duplicate problem URI"));
         }
         let status = if fallback {
             quote!({
@@ -107,10 +121,10 @@ fn metadata(variant: &Variant) -> Result<(proc_macro2::TokenStream, proc_macro2:
     for attr in &variant.attrs {
         if attr.path().is_ident("error") {
             // Never evaluate Display or interpolate potentially sensitive fields.
-            if let Ok(text) = attr.parse_args::<LitStr>() {
-                if !text.value().contains(['{', '}']) {
-                    message = Some(text);
-                }
+            if let Ok(text) = attr.parse_args::<LitStr>()
+                && !text.value().contains(['{', '}'])
+            {
+                message = Some(text);
             }
         } else if attr.path().is_ident("response") {
             attr.parse_nested_meta(|meta| {

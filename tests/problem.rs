@@ -16,6 +16,44 @@ enum UserError {
     Down {},
 }
 
+#[cfg(feature = "auto_into_responses")]
+#[tokio::test]
+async fn router_and_openapi_share_the_custom_type_uri() {
+    use axum::{Router, body::Body, http::Request, routing::get};
+    use tower::ServiceExt;
+    use utoipa::OpenApi;
+
+    #[derive(Problem)]
+    enum Error {
+        #[response(status = NOT_FOUND)]
+        #[problem(type_uri = "https://example.com/problems/missing")]
+        Missing,
+    }
+
+    #[utoipa::path(get, path = "/me")]
+    async fn lookup() -> Result<(), Problem<Error>> {
+        Err(Error::Missing.into())
+    }
+
+    #[derive(OpenApi)]
+    #[openapi(paths(lookup))]
+    struct Api;
+
+    let response = Router::new()
+        .route("/me", get(lookup))
+        .oneshot(Request::get("/me").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 404);
+    let bytes = to_bytes(response.into_body(), 1024).await.unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["type"], "https://example.com/problems/missing");
+    let docs = serde_json::to_value(Api::openapi()).unwrap();
+    let content = &docs["paths"]["/me"]["get"]["responses"]["404"]["content"];
+    let schema = &content["application/problem+json"]["schema"];
+    assert_eq!(schema["properties"]["type"]["enum"][0], body["type"]);
+}
+
 #[tokio::test]
 async fn wire_and_schema_agree() {
     let docs = serde_json::to_value(Problem::<UserError>::responses()).unwrap();

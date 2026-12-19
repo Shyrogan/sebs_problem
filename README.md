@@ -4,12 +4,11 @@ Return `Problem<T>` from Axum handlers to send RFC 9457 JSON and document the
 same errors in Utoipa. Derive `Problem` on your error enum. No separate mapping
 or serialization of the error is needed.
 
-From a sibling application:
+## Installation
 
 ```toml
 [dependencies]
-sebs_problem = { path = "../sebs_problem" }
-sebs_utoipa_axum = { path = "../sebs_utoipa_axum" } # optional success responses
+sebs_problem = "0.1"
 thiserror = "2"
 utoipa = "6"
 ```
@@ -25,6 +24,7 @@ pub enum UserError {
 
     #[error("Username already taken")]
     #[response(status = CONFLICT)]
+    #[problem(type_uri = "https://example.com/problems/username-taken")]
     UsernameTaken,
 
     #[error("Database failed: {0}")]
@@ -57,6 +57,9 @@ In Cargo package `users_api`, the missing user produces HTTP 404 with
   No version or module path. Renaming any part changes the public identifier.
   Avoid same-named enums in different modules of one package. The package
   prefix is not a registered URN namespace.
+- Use `#[problem(type_uri = "...")]` to keep a public identifier stable across
+  renames. Supply a valid URI, preferably an absolute documentation URL.
+  JSON and OpenAPI use the same value.
 - **Titles are public.** An explicit `#[response(status = 500, description = "Service unavailable")]`
   wins over a literal `#[error("...")]`. Without a static message, including
   interpolated errors, the HTTP reason phrase is used. No field or Display
@@ -116,7 +119,7 @@ keep the request span active through response conversion in your app.
 ## OpenAPI
 
 Use `#[utoipa::path(get, path = "/me")]` on a handler returning
-`Result<sebs_utoipa_axum::response::Json<User>, Problem<UserError>>`.
+`Result<T, Problem<UserError>>` where `T` implements `utoipa::IntoResponses`.
 The default feature enables Utoipa 6's experimental `auto_into_responses`
 across the dependency graph. Each mapped status appears alongside the success
 response. Variants sharing a status are grouped with `anyOf`.
