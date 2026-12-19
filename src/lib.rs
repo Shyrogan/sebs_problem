@@ -67,11 +67,19 @@ pub trait ProblemType {
     fn definition(&self) -> Definition;
 }
 
+/// The fallback server error selected by `#[problem(internal)]` (requires `anyhow`).
+#[cfg(feature = "anyhow")]
+pub trait InternalProblem: ProblemType {
+    fn internal() -> Self;
+}
+
 /// An application error with optional, explicitly public occurrence information.
 #[derive(Debug)]
 #[must_use]
 pub struct Problem<T> {
     error: T,
+    #[cfg(feature = "anyhow")]
+    cause: Option<anyhow::Error>,
     detail: Option<String>,
     instance: Option<String>,
 }
@@ -80,6 +88,8 @@ impl<T> Problem<T> {
     pub fn new(error: T) -> Self {
         Self {
             error,
+            #[cfg(feature = "anyhow")]
+            cause: None,
             detail: None,
             instance: None,
         }
@@ -97,6 +107,12 @@ impl<T> Problem<T> {
         self
     }
 
+    /// Private diagnostic chain retained by the `anyhow` conversion.
+    #[cfg(feature = "anyhow")]
+    pub fn cause(&self) -> Option<&anyhow::Error> {
+        self.cause.as_ref()
+    }
+
     pub fn error(&self) -> &T {
         &self.error
     }
@@ -105,6 +121,16 @@ impl<T> Problem<T> {
 impl<T> From<T> for Problem<T> {
     fn from(error: T) -> Self {
         Self::new(error)
+    }
+}
+
+#[cfg(feature = "anyhow")]
+impl<T: InternalProblem> From<anyhow::Error> for Problem<T> {
+    fn from(cause: anyhow::Error) -> Self {
+        Self {
+            cause: Some(cause),
+            ..Self::new(T::internal())
+        }
     }
 }
 
@@ -122,6 +148,20 @@ struct Body {
 impl<T: ProblemType> IntoResponse for Problem<T> {
     fn into_response(self) -> Response {
         let def = self.error.definition();
+        #[cfg(feature = "tracing")]
+        if def.status.is_server_error() {
+            #[cfg(feature = "anyhow")]
+            let cause = || self.cause().map(|err| format!("{err:#}"));
+            #[cfg(not(feature = "anyhow"))]
+            let cause = || tracing::field::Empty;
+            tracing::error!(
+                status = def.status.as_u16(),
+                problem_type = def.type_uri,
+                instance = self.instance.as_deref(),
+                error = cause(),
+                "Request failed"
+            );
+        }
         let body = Body {
             r#type: def.type_uri,
             title: def.title(),

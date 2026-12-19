@@ -3,6 +3,7 @@ name = "sebs_problem"
 version = "0.1.0"
 edition = "2024"
 description = "Typed RFC 9457 error responses for Axum and Utoipa"
+repository = "https://github.com/Shyrogan/sebs_problem"
 
 [workspace]
 members = ["derive"]
@@ -11,13 +12,19 @@ members = ["derive"]
 default = ["auto_into_responses"]
 auto_into_responses = ["utoipa/auto_into_responses"]
 
+anyhow = ["dep:anyhow"]
+tracing = ["dep:tracing"]
+
 [dependencies]
+anyhow = { version = "1", optional = true }
+tracing = { version = "0.1", optional = true, default-features = false, features = ["std"] }
 sebs_problem_derive = { path = "derive", version = "0.1.0" }
 axum = { version = "0.8", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 utoipa = "6"
 
 [dev-dependencies]
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
 thiserror = "2"
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt"] }

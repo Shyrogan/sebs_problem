@@ -7,7 +7,7 @@ use syn::{
 };
 
 /// Derive RFC 9457 metadata from enum variants with #[response(status = ...)].
-#[proc_macro_derive(Problem, attributes(response))]
+#[proc_macro_derive(Problem, attributes(response, problem))]
 pub fn derive(input: TokenStream) -> TokenStream {
     expand(parse_macro_input!(input as DeriveInput))
         .unwrap_or_else(Error::into_compile_error)
@@ -26,6 +26,7 @@ fn expand(input: DeriveInput) -> Result<proc_macro2::TokenStream> {
         package.to_kebab_case(),
         name.unraw().to_string().to_kebab_case()
     );
+    let mut internal = None;
     let mut definitions = Vec::new();
     let mut arms = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -44,6 +45,36 @@ fn expand(input: DeriveInput) -> Result<proc_macro2::TokenStream> {
             Fields::Named(_) => quote!({ .. }),
         };
         let (status, title) = metadata(variant)?;
+        let mut fallback = false;
+        for attr in variant
+            .attrs
+            .iter()
+            .filter(|a| a.path().is_ident("problem"))
+        {
+            attr.parse_nested_meta(|meta| {
+                if !meta.path.is_ident("internal") {
+                    return Err(meta.error("expected internal"));
+                }
+                if internal.is_some() {
+                    return Err(meta.error("only one #[problem(internal)] is allowed"));
+                }
+                if !matches!(variant.fields, Fields::Unit) {
+                    return Err(meta.error("#[problem(internal)] requires a unit variant"));
+                }
+                internal = Some(ident);
+                fallback = true;
+                Ok(())
+            })?;
+        }
+        let status = if fallback {
+            quote!({
+                let code = #status;
+                assert!(code.as_u16() >= 500, "#[problem(internal)] requires a 5xx status");
+                code
+            })
+        } else {
+            status
+        };
         definitions.push(quote! {
             ::sebs_problem::Definition { status: #status, type_uri: #uri, title: #title }
         });
@@ -51,7 +82,15 @@ fn expand(input: DeriveInput) -> Result<proc_macro2::TokenStream> {
     }
 
     let (impl_generics, ty_generics, bounds) = input.generics.split_for_impl();
+    let fallback = internal.map(|ident| {
+        quote! {
+            impl #impl_generics ::sebs_problem::InternalProblem for #name #ty_generics #bounds {
+                fn internal() -> Self { Self::#ident }
+            }
+        }
+    });
     Ok(quote! {
+        #fallback
         impl #impl_generics ::sebs_problem::ProblemType for #name #ty_generics #bounds {
             const DEFINITIONS: &'static [::sebs_problem::Definition] = &[#(#definitions),*];
             fn definition(&self) -> ::sebs_problem::Definition {
